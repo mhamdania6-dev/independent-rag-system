@@ -1,0 +1,17 @@
+# Google Gemini embeddings
+google-genai
+
+# Groq LLM
+groq
+
+# Pinecone vector database
+pinecone
+
+# Environment configuration
+python-dotenv
+
+# PDF document processing
+pypdf
+
+# Testing
+pytest
