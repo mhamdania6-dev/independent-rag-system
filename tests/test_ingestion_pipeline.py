@@ -1,5 +1,8 @@
 ﻿"""Unit tests for the document ingestion pipeline."""
-
+from src.independent_rag.ingestion.document_loader import (
+    DocumentPage,
+    LoadedDocument,
+)
 from types import SimpleNamespace
 
 import pytest
@@ -110,3 +113,65 @@ def test_ingest_directory_rejects_missing_directory(tmp_path):
             index=None,
             settings=None,
         )
+def test_ingest_pdf_preserves_page_numbers(tmp_path, monkeypatch):
+    file = tmp_path / "research.pdf"
+    file.write_bytes(b"mock pdf content")
+
+    fake_document = LoadedDocument(
+        text="one two three four",
+        source="research.pdf",
+        file_type="pdf",
+        pages=(
+            DocumentPage(1, "one two"),
+            DocumentPage(2, "three four"),
+        ),
+    )
+
+    monkeypatch.setattr(
+        pipeline,
+        "load_document",
+        lambda _: fake_document,
+    )
+
+    settings = SimpleNamespace(embedding_dimension=3)
+
+    captured = {}
+
+    def fake_embed_texts(texts, client, settings, task_type):
+        assert task_type == "RETRIEVAL_DOCUMENT"
+        return [[0.1, 0.2, 0.3] for _ in texts]
+
+    def fake_upsert_chunks(**kwargs):
+        captured.update(kwargs)
+        return len(kwargs["chunks"])
+
+    monkeypatch.setattr(
+        pipeline,
+        "embed_texts",
+        fake_embed_texts,
+    )
+
+    monkeypatch.setattr(
+        pipeline,
+        "upsert_chunks",
+        fake_upsert_chunks,
+    )
+
+    result = pipeline.ingest_file(
+        file_path=file,
+        embedding_client=object(),
+        index=object(),
+        settings=settings,
+        chunk_size=3,
+        chunk_overlap=0,
+    )
+
+    assert result.source == "research.pdf"
+    assert result.chunks_created == 2
+
+    chunks = captured["chunks"]
+
+    assert chunks[0].page_numbers == (1,)
+    assert chunks[1].page_numbers == (2,)
+    assert [chunk.chunk_index for chunk in chunks] == [0, 1]
+    assert captured["file_type"] == "pdf"

@@ -1,4 +1,5 @@
-﻿"""Batch document ingestion for the independent RAG system."""
+﻿
+"""Batch document ingestion for the independent RAG system."""
 
 from dataclasses import dataclass
 from hashlib import sha256
@@ -6,7 +7,7 @@ from pathlib import Path
 
 from src.independent_rag.config import Settings
 from src.independent_rag.embeddings import embed_texts
-from src.independent_rag.ingestion.chunking import split_text
+from src.independent_rag.ingestion.chunking import split_pages, split_text
 from src.independent_rag.ingestion.document_loader import load_document
 from src.independent_rag.vector_store import (
     DEFAULT_NAMESPACE,
@@ -55,11 +56,21 @@ def ingest_file(
 
     document = load_document(path)
 
-    chunks = split_text(
-        document.text,
-        chunk_size=chunk_size,
-        chunk_overlap=chunk_overlap,
-    )
+    if document.file_type == "pdf":
+        chunks = split_pages(
+            pages=[
+                (page.page_number, page.text)
+                for page in document.pages
+            ],
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+        )
+    else:
+        chunks = split_text(
+            document.text,
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+        )
 
     if not chunks:
         raise ValueError(f"No text chunks created for {path.name}.")

@@ -7,12 +7,21 @@ from pypdf import PdfReader
 
 
 @dataclass(frozen=True)
+class DocumentPage:
+    """Represents extracted text from one PDF page."""
+
+    page_number: int
+    text: str
+
+
+@dataclass(frozen=True)
 class LoadedDocument:
     """Represents extracted document content and its source."""
 
     text: str
     source: str
     file_type: str
+    pages: tuple[DocumentPage, ...] = ()
 
 
 def load_document(file_path: str | Path) -> LoadedDocument:
@@ -27,17 +36,24 @@ def load_document(file_path: str | Path) -> LoadedDocument:
         raise ValueError(f"Expected a file, received: {path}")
 
     suffix = path.suffix.lower()
+    pages = ()
 
     if suffix == ".txt":
         text = path.read_text(encoding="utf-8")
 
     elif suffix == ".pdf":
         reader = PdfReader(str(path))
-        pages = [
-            page.extract_text() or ""
-            for page in reader.pages
-        ]
-        text = "\n".join(pages)
+
+        extracted_pages = tuple(
+            DocumentPage(
+                page_number=page_number,
+                text=page.extract_text() or "",
+            )
+            for page_number, page in enumerate(reader.pages, start=1)
+        )
+
+        pages = extracted_pages
+        text = "\n".join(page.text for page in pages)
 
     else:
         raise ValueError(
@@ -54,4 +70,5 @@ def load_document(file_path: str | Path) -> LoadedDocument:
         text=text,
         source=path.name,
         file_type=suffix.lstrip("."),
+        pages=pages,
     )

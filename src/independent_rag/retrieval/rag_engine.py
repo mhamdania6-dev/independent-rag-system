@@ -1,4 +1,5 @@
-﻿"""End-to-end retrieval and grounded answer generation."""
+﻿
+"""End-to-end retrieval and grounded answer generation."""
 
 from dataclasses import dataclass
 from math import isfinite
@@ -15,6 +16,7 @@ class RetrievedSource:
     score: float
     chunk_index: int | None
     document_id: str | None
+    page_numbers: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,28 @@ class RAGResponse:
     question: str
     answer: str
     sources: list[RetrievedSource]
+
+
+def _parse_page_numbers(metadata: dict) -> tuple[int, ...]:
+    """Read valid page numbers from Pinecone metadata."""
+
+    raw_pages = metadata.get("page_numbers", [])
+
+    if not isinstance(raw_pages, (list, tuple)):
+        return ()
+
+    page_numbers = []
+
+    for page in raw_pages:
+        try:
+            page_number = int(page)
+        except (TypeError, ValueError):
+            continue
+
+        if page_number > 0 and page_number not in page_numbers:
+            page_numbers.append(page_number)
+
+    return tuple(page_numbers)
 
 
 def ask_question(
@@ -83,12 +107,25 @@ def ask_question(
 
         source_name = metadata.get("source", "Unknown")
         chunk_index = metadata.get("chunk_index")
+        page_numbers = _parse_page_numbers(metadata)
 
         retrieved_chunks.append(chunk_text)
 
-        source_labels.append(
-            f"[SOURCE: {source_name} | CHUNK: {chunk_index}]"
-        )
+        if page_numbers:
+            pages_text = ", ".join(
+                str(page) for page in page_numbers
+            )
+            source_label = (
+                f"[SOURCE: {source_name} | "
+                f"PAGES: {pages_text} | "
+                f"CHUNK: {chunk_index}]"
+            )
+        else:
+            source_label = (
+                f"[SOURCE: {source_name} | CHUNK: {chunk_index}]"
+            )
+
+        source_labels.append(source_label)
 
         sources.append(
             RetrievedSource(
@@ -96,6 +133,7 @@ def ask_question(
                 score=score,
                 chunk_index=chunk_index,
                 document_id=metadata.get("document_id"),
+                page_numbers=page_numbers,
             )
         )
 

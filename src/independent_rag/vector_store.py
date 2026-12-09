@@ -1,4 +1,5 @@
-﻿"""Pinecone vector storage and semantic search utilities."""
+﻿
+"""Pinecone vector storage and semantic search utilities."""
 
 from math import isfinite
 from pathlib import Path
@@ -76,6 +77,12 @@ def upsert_chunks(
 
         if document_id:
             metadata["document_id"] = document_id
+
+        if chunk.page_numbers:
+            metadata["page_numbers"] = [
+                str(page_number)
+                for page_number in chunk.page_numbers
+            ]
 
         records.append(
             {

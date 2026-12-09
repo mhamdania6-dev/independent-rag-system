@@ -15,3 +15,5 @@ pypdf
 
 # Testing
 pytest
+# Interactive PDF chat interface
+streamlit
