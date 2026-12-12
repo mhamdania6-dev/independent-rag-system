@@ -265,6 +265,27 @@ def get_profile_answer(question: str) -> str | None:
         question.lower(),
     )
     normalized = " ".join(normalized.split())
+
+    # HYVOURA official links
+    link_patterns = [
+        r"\bhyvoura.*\b(link|links|website|url)\b",
+        r"\b(link|links|website|url).*\bhyvoura\b",
+        r"\bcompany.*\b(link|links|website|url)\b",
+        r"\bofficial social links\b",
+        r"\bsocial media links\b",
+        r"\bgive me your social links\b",
+    ]
+
+    if any(
+        re.search(pattern, normalized)
+        for pattern in link_patterns
+    ):
+        return (
+            "HYVOURA's official links:\n"
+            f"- Facebook: {COMPANY_LINKS['facebook']}\n"
+            f"- Instagram: {COMPANY_LINKS['instagram']}\n"
+            f"- GitHub: {COMPANY_LINKS['github']}"
+        )
     # Company information
     company_patterns = [
         r"\bwhat is hyvoura\b",
@@ -274,7 +295,25 @@ def get_profile_answer(question: str) -> str | None:
         r"\bdescribe hyvoura\b",
         r"\bwhat does hyvoura do\b",
         r"\bwhat is the company behind hyrag\b",
+        r"\bgive me the company details\b",
+        r"\bcompany details\b",
+        r"\btell me about the company\b",
+        r"\bwhat company made hyrag\b",
+        r"\bwhat company developed hyrag\b",
+        r"\bhyvoura details\b",
+        r"\bhyvoura information\b",
+        r"\bhyvoura website\b",
+        r"\bhyvoura link\b",
+        r"\bgive me the hyvoura link\b",
+        r"\bwhat is hyvoura s link\b",
     ]
+
+    if any(
+        re.search(pattern, normalized)
+        for pattern in company_patterns
+    ):
+        return ASSISTANT_FAQS["what_is_hyvoura"]
+
 
     if any(
         re.search(pattern, normalized)
@@ -310,15 +349,26 @@ def get_profile_answer(question: str) -> str | None:
 
     if any(re.search(pattern, normalized) for pattern in identity_patterns):
         return ASSISTANT_FAQS["who_are_you"]
-
     # Developer and company
     developer_patterns = [
         r"\bwho developed you\b",
         r"\bwho created you\b",
         r"\bwho made you\b",
-        r"\bwhich company developed you\b",
+        r"\bwho did made you\b",
+        r"\bwho did create you\b",
         r"\bwho is your developer\b",
+        r"\bwhich company developed you\b",
+        r"\bwhich company created you\b",
+        r"\bwho built you\b",
+        r"\bwho is behind you\b",
     ]
+
+    if any(
+        re.search(pattern, normalized)
+        for pattern in developer_patterns
+    ):
+        return ASSISTANT_FAQS["who_developed_you"]
+
 
     if any(re.search(pattern, normalized) for pattern in developer_patterns):
         return ASSISTANT_FAQS["who_developed_you"]
