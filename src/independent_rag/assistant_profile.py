@@ -57,6 +57,17 @@ ASSISTANT_FAQS = {
         "I am HYVON, the AI Knowledge Assistant powering "
         "HYRAG, an application developed by HYVOURA."
     ),
+    "what_is_hyvoura": (
+        "HYVOURA is the company and developer behind HYRAG, "
+        "a RAG-powered AI Chatbot powered by HYVON, "
+        "its AI Knowledge Assistant."
+    ),
+
+    "what_is_your_work": (
+        "I am HYVON, the AI Knowledge Assistant powering HYRAG. "
+        "My role is to help users upload, search, understand, "
+        "summarize, and retrieve information from their documents."
+    ),
 
     "what_is_hyrag": (
         "HYRAG is a RAG-powered AI Chatbot developed by HYVOURA. "
@@ -254,7 +265,22 @@ def get_profile_answer(question: str) -> str | None:
         question.lower(),
     )
     normalized = " ".join(normalized.split())
+    # Company information
+    company_patterns = [
+        r"\bwhat is hyvoura\b",
+        r"\bwho is hyvoura\b",
+        r"\btell me about hyvoura\b",
+        r"\babout hyvoura\b",
+        r"\bdescribe hyvoura\b",
+        r"\bwhat does hyvoura do\b",
+        r"\bwhat is the company behind hyrag\b",
+    ]
 
+    if any(
+        re.search(pattern, normalized)
+        for pattern in company_patterns
+    ):
+        return ASSISTANT_FAQS["what_is_hyvoura"]
     # Assistant identity 
     application_patterns = [
         r"\bwhat is hyrag\b",
@@ -304,6 +330,25 @@ def get_profile_answer(question: str) -> str | None:
         r"\bwhat are your capabilities\b",
         r"\bhow can you help me\b",
     ]
+    # Assistant work and role
+    work_patterns = [
+        r"\bwhats your work\b",
+        r"\bwhat s your work\b",
+        r"\bwhat is your work\b",
+        r"\bwhat do you do\b",
+        r"\bwhat is your job\b",
+        r"\bwhat is your role\b",
+        r"\bwhat s your role\b",
+        r"\bwhats your role\b",
+        r"\bwhat are you responsible for\b",
+        r"\bexplain your work\b",
+    ]
+
+    if any(
+        re.search(pattern, normalized)
+        for pattern in work_patterns
+    ):
+        return ASSISTANT_FAQS["what_is_your_work"]
 
     if any(re.search(pattern, normalized) for pattern in capability_patterns):
         return ASSISTANT_FAQS["what_can_you_do"]
