@@ -34,7 +34,10 @@ def test_ask_question_returns_answer_and_sources(fake_settings):
         ) as mock_search,
         patch(
             "src.independent_rag.retrieval.rag_engine.generate_answer",
-            return_value="Python is a general-purpose programming language.",
+            return_value=(
+    "Python is a general-purpose programming language. "
+    "[SOURCE: python.txt | CHUNK: 0]"
+),
         ) as mock_generate,
     ):
         response = ask_question(
@@ -131,7 +134,10 @@ def test_ask_question_returns_pdf_page_citations(fake_settings):
         ),
         patch(
             "src.independent_rag.retrieval.rag_engine.generate_answer",
-            return_value="RAG retrieves relevant context.",
+            return_value=(
+    "RAG retrieves relevant context. "
+    "[SOURCE: research.pdf | PAGES: 2, 3 | CHUNK: 4]"
+),
         ) as mock_generate,
     ):
         response = ask_question(
@@ -174,7 +180,10 @@ def test_ask_question_handles_old_vectors_without_page_metadata(
         ),
         patch(
             "src.independent_rag.retrieval.rag_engine.generate_answer",
-            return_value="Python is a programming language.",
+            return_value=(
+    "Python is a programming language. "
+    "[SOURCE: python.txt | CHUNK: 0]"
+),
         ) as mock_generate,
     ):
         response = ask_question(

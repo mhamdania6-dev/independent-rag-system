@@ -42,7 +42,10 @@ def test_low_similarity_results_are_filtered(monkeypatch):
 
     def fake_generate_answer(**kwargs):
         captured["chunks"] = kwargs["retrieved_chunks"]
-        return "Python is used for AI and automation."
+        return (
+    "Python is used for AI and automation. "
+    "[SOURCE: python.txt | CHUNK: 0]"
+)
 
     monkeypatch.setattr(
         rag_engine,

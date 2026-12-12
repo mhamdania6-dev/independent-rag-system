@@ -58,18 +58,14 @@ def test_answer_generation_includes_source_labels():
         settings=settings,
     )
 
-    assert "[SOURCE: python.txt | CHUNK: 0]" in answer
-    assert "Sources:" in answer
-    assert answer.endswith(
-        "Sources:\n[SOURCE: python.txt | CHUNK: 0]"
-    )
+    assert answer.endswith("[SOURCE: python.txt | CHUNK: 0]")
+    assert "Sources:" not in answer
 
     call_arguments = client.chat.completions.create.call_args.kwargs
     user_message = call_arguments["messages"][1]["content"]
 
     assert "[SOURCE: python.txt | CHUNK: 0]" in user_message
     assert "Python is used for automation" in user_message
-
 
 def test_source_label_count_must_match_chunk_count():
     with pytest.raises(ValueError, match="source label"):

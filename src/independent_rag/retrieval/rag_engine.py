@@ -1,9 +1,9 @@
-﻿
-"""End-to-end retrieval and grounded answer generation."""
-
+﻿"""End-to-end retrieval and grounded answer generation."""
+import re
 from dataclasses import dataclass
 from math import isfinite
 
+from src.independent_rag.assistant_profile import get_profile_answer
 from src.independent_rag.config import Settings
 from src.independent_rag.embeddings import embed_texts
 from src.independent_rag.generation.answer_generator import generate_answer
@@ -47,7 +47,76 @@ def _parse_page_numbers(metadata: dict) -> tuple[int, ...]:
 
     return tuple(page_numbers)
 
+def _extract_cited_sources(answer: str) -> set[tuple]:
+    """
+    Extract citations from square brackets, Unicode brackets,
+    and parentheses.
 
+    Supported examples:
+    [SOURCE: python.txt | CHUNK: 0]
+    [SOURCE: research.pdf | PAGES: 2, 3 | CHUNK: 4]
+    [research.pdf | PAGES: 2, 3 | CHUNK: 4]
+    【research.pdf | PAGES: 2 | CHUNK: 1】
+    (research.pdf | PAGES: 2 | CHUNK: 1)
+    """
+
+    if not isinstance(answer, str) or not answer.strip():
+        return set()
+
+    citation_pattern = re.compile(
+        r"\[([^\[\]\n]+)\]"
+        r"|【([^【】\n]+)】"
+        r"|\(([^()\n]+)\)"
+    )
+
+    details_pattern = re.compile(
+        r"^(?:SOURCE:\s*)?"
+        r"(?P<source>[^|]+?)"
+        r"(?:\s*\|\s*PAGES:\s*(?P<pages>\d+(?:\s*,\s*\d+)*))?"
+        r"(?:\s*\|\s*CHUNK:\s*(?P<chunk>\d+))?"
+        r"\s*$",
+        re.IGNORECASE,
+    )
+
+    citations = set()
+
+    for match in citation_pattern.finditer(answer):
+        citation_text = next(
+            (group for group in match.groups() if group is not None),
+            "",
+        ).strip()
+
+        details = details_pattern.fullmatch(citation_text)
+
+        if not details:
+            continue
+
+        source = details.group("source").strip()
+
+        # Accept only supported document filenames.
+        if not source.lower().endswith((".pdf", ".txt")):
+            continue
+
+        raw_pages = details.group("pages")
+        raw_chunk = details.group("chunk")
+
+        pages = ()
+
+        if raw_pages:
+            pages = tuple(
+                int(page.strip())
+                for page in raw_pages.split(",")
+            )
+
+        chunk_index = (
+            int(raw_chunk)
+            if raw_chunk is not None
+            else None
+        )
+
+        citations.add((source, pages, chunk_index))
+
+    return citations
 def ask_question(
     question: str,
     embedding_client,
@@ -61,11 +130,19 @@ def ask_question(
     if not question.strip():
         raise ValueError("Question cannot be empty.")
 
+    profile_answer = get_profile_answer(question)
+
+    if profile_answer is not None:
+        return RAGResponse(
+            question=question,
+            answer=profile_answer,
+            sources=[],
+        )
+
     if similarity_threshold is None:
         similarity_threshold = getattr(
             settings, "similarity_threshold", 0.60
         )
-
     if (
         not isfinite(similarity_threshold)
         or not -1.0 <= similarity_threshold <= 1.0
@@ -145,8 +222,39 @@ def ask_question(
         source_labels=source_labels,
     )
 
+    cited_labels = _extract_cited_sources(answer)
+
+    cited_sources = []
+
+    for cited_name, cited_pages, cited_chunk in cited_labels:
+        matching_sources = [
+            source
+            for source in sources
+            if source.source.casefold() == cited_name.casefold()
+        ]
+
+        # A filename-only citation is ambiguous if multiple chunks
+        # from the same file were retrieved.
+        if not cited_pages and cited_chunk is None:
+            if len(matching_sources) != 1:
+                continue
+
+        for source in matching_sources:
+
+            if cited_pages and source.page_numbers != cited_pages:
+                continue
+
+            if (
+                cited_chunk is not None
+                and source.chunk_index != cited_chunk
+            ):
+                continue
+
+            if source not in cited_sources:
+                cited_sources.append(source)
+
     return RAGResponse(
         question=question,
         answer=answer,
-        sources=sources,
+        sources=cited_sources,
     )
