@@ -14,6 +14,23 @@ ENV_FILE = PROJECT_ROOT / ".env"
 load_dotenv(dotenv_path=ENV_FILE)
 
 
+def get_setting(name: str, default: str | None = None) -> str | None:
+    """Read a setting from environment variables or Streamlit Secrets."""
+
+    value = os.getenv(name)
+
+    if value:
+        return value
+
+    try:
+        import streamlit as st
+
+        value = st.secrets.get(name, default)
+        return str(value) if value is not None else default
+    except Exception:
+        return default
+
+
 @dataclass(frozen=True)
 class Settings:
     """Application settings loaded from environment variables."""
@@ -43,21 +60,22 @@ def load_settings() -> Settings:
         "PINECONE_API_KEY",
     ]
 
+    values = {name: get_setting(name) for name in required_variables}
+
     missing = [
-        name for name in required_variables
-        if not os.getenv(name)
-        or os.getenv(name).strip().startswith("your_")
+        name for name, value in values.items()
+        if not value or value.strip().startswith("your_")
     ]
 
     if missing:
         raise ValueError(
             "Missing or placeholder API credentials: "
             + ", ".join(missing)
-            + ". Configure them in the project .env file."
+            + ". Configure them in .env or Streamlit Secrets."
         )
 
     try:
-        dimension = int(os.getenv("EMBEDDING_DIMENSION", "768"))
+        dimension = int(get_setting("EMBEDDING_DIMENSION", "768"))
     except ValueError as exc:
         raise ValueError(
             "EMBEDDING_DIMENSION must be an integer."
@@ -67,7 +85,7 @@ def load_settings() -> Settings:
         raise ValueError("EMBEDDING_DIMENSION must be positive.")
 
     try:
-        threshold = float(os.getenv("SIMILARITY_THRESHOLD", "0.60"))
+        threshold = float(get_setting("SIMILARITY_THRESHOLD", "0.60"))
     except ValueError as exc:
         raise ValueError(
             "SIMILARITY_THRESHOLD must be a number."
@@ -79,19 +97,19 @@ def load_settings() -> Settings:
         )
 
     return Settings(
-        google_api_key=os.environ["GOOGLE_API_KEY"],
-        groq_api_key=os.environ["GROQ_API_KEY"],
-        pinecone_api_key=os.environ["PINECONE_API_KEY"],
-        pinecone_index_name=os.getenv(
+        google_api_key=values["GOOGLE_API_KEY"],
+        groq_api_key=values["GROQ_API_KEY"],
+        pinecone_api_key=values["PINECONE_API_KEY"],
+        pinecone_index_name=get_setting(
             "PINECONE_INDEX_NAME", "independent-rag-index"
         ),
-        pinecone_cloud=os.getenv("PINECONE_CLOUD", "aws"),
-        pinecone_region=os.getenv("PINECONE_REGION", "us-east-1"),
-        embedding_model=os.getenv(
+        pinecone_cloud=get_setting("PINECONE_CLOUD", "aws"),
+        pinecone_region=get_setting("PINECONE_REGION", "us-east-1"),
+        embedding_model=get_setting(
             "EMBEDDING_MODEL", "gemini-embedding-001"
         ),
         embedding_dimension=dimension,
-        llm_model=os.getenv(
+        llm_model=get_setting(
             "LLM_MODEL", "openai/gpt-oss-20b"
         ),
         similarity_threshold=threshold,
