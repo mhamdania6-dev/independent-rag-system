@@ -1,6 +1,8 @@
 ﻿
 """Pinecone vector storage and semantic search utilities."""
 
+import re
+import time
 from math import isfinite
 from pathlib import Path
 
@@ -11,6 +13,12 @@ from src.independent_rag.ingestion.chunking import TextChunk
 
 
 DEFAULT_NAMESPACE = "documents"
+SESSION_NAMESPACE_PREFIX = "hyrag-session-"
+
+SESSION_ID_PATTERN = re.compile(r"^[a-f0-9]{32}$")
+
+DELETE_VERIFICATION_ATTEMPTS = 10
+DELETE_VERIFICATION_INTERVAL_SECONDS = 1
 
 
 def connect_to_index(settings: Settings):
@@ -125,4 +133,84 @@ def search_similar(
         top_k=top_k,
         namespace=namespace,
         include_metadata=True,
+    )
+
+
+def _get_namespace_vector_count(stats, namespace: str) -> int:
+    """Read one namespace's vector count from Pinecone statistics."""
+
+    namespaces = (
+        stats.get("namespaces", {})
+        if isinstance(stats, dict)
+        else getattr(stats, "namespaces", {})
+    )
+
+    namespace_stats = namespaces.get(namespace)
+
+    if namespace_stats is None:
+        return 0
+
+    if isinstance(namespace_stats, dict):
+        count = namespace_stats.get("vector_count", 0)
+    else:
+        count = getattr(namespace_stats, "vector_count", 0)
+
+    return int(count or 0)
+
+
+
+def delete_session_namespace(index, namespace: str):
+    """
+    Delete and verify one HYRAG-owned temporary session namespace.
+
+    An already-missing namespace is treated as successfully deleted,
+    but Pinecone statistics must still confirm zero remaining vectors.
+    """
+
+    if not isinstance(namespace, str):
+        raise TypeError("Namespace must be a string.")
+
+    if not namespace.startswith(SESSION_NAMESPACE_PREFIX):
+        raise ValueError(
+            "Refusing to delete a namespace not owned by a HYRAG session."
+        )
+
+    session_suffix = namespace[len(SESSION_NAMESPACE_PREFIX):]
+
+    if not SESSION_ID_PATTERN.fullmatch(session_suffix):
+        raise ValueError("Invalid HYRAG session namespace.")
+
+    try:
+        delete_response = index.delete(
+            delete_all=True,
+            namespace=namespace,
+        )
+    except Exception as error:
+        # Pinecone may return 404 when the namespace is already absent.
+        # Accept only this specific condition; propagate other errors.
+        if (
+            type(error).__name__ == "NotFoundError"
+            and "namespace not found" in str(error).lower()
+        ):
+            delete_response = None
+        else:
+            raise
+
+    for attempt in range(DELETE_VERIFICATION_ATTEMPTS):
+        stats = index.describe_index_stats()
+
+        vector_count = _get_namespace_vector_count(
+            stats,
+            namespace,
+        )
+
+        if vector_count == 0:
+            return delete_response
+
+        if attempt < DELETE_VERIFICATION_ATTEMPTS - 1:
+            time.sleep(DELETE_VERIFICATION_INTERVAL_SECONDS)
+
+    raise RuntimeError(
+        "Pinecone deletion could not be verified for session namespace "
+        f"{namespace}. Remaining vectors: {vector_count}."
     )

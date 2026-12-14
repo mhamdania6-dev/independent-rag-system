@@ -1,0 +1,107 @@
+﻿
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HYRAG Browser Session</title>
+</head>
+<body>
+<script>
+(function () {
+    "use strict";
+
+    const STORAGE_KEY = "hyrag.browser_tab_id.v1";
+    let hasSentIdentity = false;
+
+    function createUuid() {
+        if (
+            window.crypto &&
+            typeof window.crypto.randomUUID === "function"
+        ) {
+            return window.crypto.randomUUID().replaceAll("-", "");
+        }
+
+        const bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+
+        return Array.from(
+            bytes,
+            byte => byte.toString(16).padStart(2, "0")
+        ).join("");
+    }
+
+    function getOrCreateTabId() {
+        let tabId = window.sessionStorage.getItem(STORAGE_KEY);
+
+        if (!tabId) {
+            tabId = createUuid();
+            window.sessionStorage.setItem(STORAGE_KEY, tabId);
+        }
+
+        return tabId;
+    }
+
+    function sendMessage(type, payload) {
+        window.parent.postMessage(
+            {
+                isStreamlitMessage: true,
+                type: type,
+                ...payload
+            },
+            "*"
+        );
+    }
+
+    function sendBrowserIdentity() {
+        if (hasSentIdentity) {
+            return;
+        }
+
+        try {
+            const tabId = getOrCreateTabId();
+
+            // A new page-instance ID is generated on every iframe load.
+            const pageInstanceId = createUuid();
+
+            sendMessage("streamlit:setComponentValue", {
+                value: {
+                    tab_id: tabId,
+                    page_instance_id: pageInstanceId
+                },
+                dataType: "json"
+            });
+
+            sendMessage("streamlit:setFrameHeight", {
+                height: 1
+            });
+
+            hasSentIdentity = true;
+        } catch (error) {
+            sendMessage("streamlit:setComponentValue", {
+                value: {
+                    error: "Browser session storage is unavailable."
+                },
+                dataType: "json"
+            });
+
+            hasSentIdentity = true;
+        }
+    }
+
+    window.addEventListener("message", function (event) {
+        if (
+            event.data &&
+            event.data.type === "streamlit:render"
+        ) {
+            sendBrowserIdentity();
+        }
+    });
+
+    sendMessage("streamlit:componentReady", {
+        apiVersion: 1
+    });
+})();
+</script>
+</body>
+</html>

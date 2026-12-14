@@ -1,4 +1,5 @@
 ﻿"""End-to-end retrieval and grounded answer generation."""
+
 import re
 from dataclasses import dataclass
 from math import isfinite
@@ -6,7 +7,10 @@ from math import isfinite
 from src.independent_rag.assistant_profile import get_profile_answer
 from src.independent_rag.config import Settings
 from src.independent_rag.embeddings import embed_texts
-from src.independent_rag.generation.answer_generator import generate_answer
+from src.independent_rag.generation.answer_generator import (
+    generate_answer,
+    resolve_document_question,
+)
 from src.independent_rag.vector_store import DEFAULT_NAMESPACE, search_similar
 
 
@@ -47,18 +51,9 @@ def _parse_page_numbers(metadata: dict) -> tuple[int, ...]:
 
     return tuple(page_numbers)
 
-def _extract_cited_sources(answer: str) -> set[tuple]:
-    """
-    Extract citations from square brackets, Unicode brackets,
-    and parentheses.
 
-    Supported examples:
-    [SOURCE: python.txt | CHUNK: 0]
-    [SOURCE: research.pdf | PAGES: 2, 3 | CHUNK: 4]
-    [research.pdf | PAGES: 2, 3 | CHUNK: 4]
-    【research.pdf | PAGES: 2 | CHUNK: 1】
-    (research.pdf | PAGES: 2 | CHUNK: 1)
-    """
+def _extract_cited_sources(answer: str) -> set[tuple]:
+    """Extract document citations from supported citation formats."""
 
     if not isinstance(answer, str) or not answer.strip():
         return set()
@@ -93,7 +88,6 @@ def _extract_cited_sources(answer: str) -> set[tuple]:
 
         source = details.group("source").strip()
 
-        # Accept only supported document filenames.
         if not source.lower().endswith((".pdf", ".txt")):
             continue
 
@@ -117,6 +111,48 @@ def _extract_cited_sources(answer: str) -> set[tuple]:
         citations.add((source, pages, chunk_index))
 
     return citations
+
+
+def _match_cited_sources(
+    cited_labels: set[tuple],
+    sources: list[RetrievedSource],
+) -> list[RetrievedSource]:
+    """Match model citations only against sources actually retrieved."""
+
+    cited_sources = []
+
+    for cited_name, cited_pages, cited_chunk in cited_labels:
+        matching_sources = [
+            source
+            for source in sources
+            if source.source.casefold() == cited_name.casefold()
+        ]
+
+        for source in matching_sources:
+
+            # If the citation specifies a chunk, it must match exactly.
+            if (
+                cited_chunk is not None
+                and source.chunk_index != cited_chunk
+            ):
+                continue
+
+            # A citation may reference some pages from a retrieved chunk.
+            if cited_pages:
+                if not source.page_numbers:
+                    continue
+
+                if not set(cited_pages).issubset(set(source.page_numbers)):
+                    continue
+
+            # Filename-only citations identify the document, but not
+            # a particular chunk. Include retrieved matches for that file.
+            if source not in cited_sources:
+                cited_sources.append(source)
+
+    return cited_sources
+
+
 def ask_question(
     question: str,
     embedding_client,
@@ -126,7 +162,10 @@ def ask_question(
     top_k: int = 3,
     namespace: str = DEFAULT_NAMESPACE,
     similarity_threshold: float | None = None,
+    conversation_history: list[dict] | None = None,
 ) -> RAGResponse:
+    """Retrieve relevant document chunks and generate a grounded answer."""
+
     if not question.strip():
         raise ValueError("Question cannot be empty.")
 
@@ -141,8 +180,11 @@ def ask_question(
 
     if similarity_threshold is None:
         similarity_threshold = getattr(
-            settings, "similarity_threshold", 0.60
+            settings,
+            "similarity_threshold",
+            0.60,
         )
+
     if (
         not isfinite(similarity_threshold)
         or not -1.0 <= similarity_threshold <= 1.0
@@ -151,8 +193,17 @@ def ask_question(
             "similarity_threshold must be between -1.0 and 1.0."
         )
 
+    # Resolve references such as "it", "that", and "what about rabbit"
+    # before embedding the retrieval query.
+    retrieval_query = resolve_document_question(
+        question=question,
+        client=llm_client,
+        settings=settings,
+        conversation_history=conversation_history,
+    )
+
     query_vector = embed_texts(
-        [question],
+        [retrieval_query],
         embedding_client,
         settings,
         task_type="RETRIEVAL_QUERY",
@@ -179,7 +230,7 @@ def ask_question(
         metadata = match.metadata or {}
         chunk_text = metadata.get("text")
 
-        if not chunk_text or not chunk_text.strip():
+        if not isinstance(chunk_text, str) or not chunk_text.strip():
             continue
 
         source_name = metadata.get("source", "Unknown")
@@ -192,6 +243,7 @@ def ask_question(
             pages_text = ", ".join(
                 str(page) for page in page_numbers
             )
+
             source_label = (
                 f"[SOURCE: {source_name} | "
                 f"PAGES: {pages_text} | "
@@ -220,38 +272,15 @@ def ask_question(
         client=llm_client,
         settings=settings,
         source_labels=source_labels,
+        conversation_history=conversation_history,
     )
 
     cited_labels = _extract_cited_sources(answer)
 
-    cited_sources = []
-
-    for cited_name, cited_pages, cited_chunk in cited_labels:
-        matching_sources = [
-            source
-            for source in sources
-            if source.source.casefold() == cited_name.casefold()
-        ]
-
-        # A filename-only citation is ambiguous if multiple chunks
-        # from the same file were retrieved.
-        if not cited_pages and cited_chunk is None:
-            if len(matching_sources) != 1:
-                continue
-
-        for source in matching_sources:
-
-            if cited_pages and source.page_numbers != cited_pages:
-                continue
-
-            if (
-                cited_chunk is not None
-                and source.chunk_index != cited_chunk
-            ):
-                continue
-
-            if source not in cited_sources:
-                cited_sources.append(source)
+    cited_sources = _match_cited_sources(
+        cited_labels=cited_labels,
+        sources=sources,
+    )
 
     return RAGResponse(
         question=question,
